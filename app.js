@@ -141,9 +141,27 @@
     showInputMode();
   }
 
+  function refusalFormula(load, channels) {
+    const alpha = format(load);
+    const base = load.d === 1n ? alpha : `(${alpha})`;
+    const term = i => {
+      if (i === 0n) return '1';
+      if (i === 1n) return alpha;
+      return `${base}<sup>${i}</sup> / ${i}!`;
+    };
+    const denominator = channels <= 4n
+      ? Array.from({ length: Number(channels) + 1 }, (_, i) => term(BigInt(i))).join(' + ')
+      : `∑<sub>i=0</sub><sup>${channels}</sup> ${base}<sup>i</sup> / i!`;
+    return `${sub('P', 'отк')}(${alpha}, ${channels}) = (${term(channels)}) / (${denominator})`;
+  }
+
   function renderQueueSteps(queue, game) {
     const flowIndices = queue.loads[0].map((_, k) => k + 1);
-    const pairLabel = (i, j) => `${strategy('A', game.rows[i])} / ${strategy('B', game.cols[j])}`;
+    const pairLabel = (i, j, separator = ' / ') => `${strategy('A', game.rows[i])}${separator}${strategy('B', game.cols[j])}`;
+    const loadCalculations = queue.loads.flatMap((row, i) => row.map((load, k) =>
+      `${sub('α', `${i + 1},${k + 1}`)} = (${format(queue.rates[i][k])}) / (${format(queue.mu)}) = ${format(load)} ≈ ${decimal(load)}`));
+    const refusalCalculations = queue.pairs.flatMap((row, i) => row.flatMap((pair, j) => pair.refusals.map((probability, k) =>
+      `${sub('P', `отк,${k + 1}`)}(${pairLabel(i, j, ', ')}) = ${refusalFormula(queue.loads[i][k], queue.allocations[j][k])} = ${format(probability)} ≈ ${decimal(probability)}`)));
     const loadTable = table(['А / Поток', ...flowIndices.map(k => sub('α', k))],
       queue.loads.map((row, i) => [strategy('A', game.rows[i]), ...row]));
     const refusalTable = table(['А / В', ...flowIndices.map(k => sub('P', `отк,${k}`))], queue.pairs.flatMap((row, i) =>
@@ -152,8 +170,11 @@
       <p>Производительность канала μ = ${format(queue.mu)}. Сторона В распределяет N = ${queue.total} каналов. Каждый поток обслуживается отдельной СМО с отказами.</p>
       ${math(`${sub('α', 'ik')} = ${sub('λ', 'ik')} / μ`,
         `${sub('P', 'отк')}(α, n) = (α<sup>n</sup> / n!) / (∑<sub>i=0</sub><sup>n</sup> α<sup>i</sup> / i!)`)}
+      <h3>Приведённые интенсивности по потокам</h3>
+      ${math(...loadCalculations)}
       ${loadTable}
-      <p>Вероятности отказа для всех сочетаний стратегий</p>
+      <h3>Вероятности отказа для всех сочетаний стратегий</h3>
+      ${math(...refusalCalculations)}
       ${refusalTable}`, 'СМО', true);
     const calculations = queue.pairs.flatMap((row, i) => row.map((pair, j) => {
       const terms = pair.refusals.map((value, k) => `(${format(queue.rates[i][k])}) · (${format(value)})`);
