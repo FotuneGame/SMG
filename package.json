@@ -1,0 +1,10 @@
+{
+  "name": "smg-tpr",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Пошаговое решение стратегических матричных игр по разделу 4 методички ТПР",
+  "scripts": {
+    "start": "node server.js",
+    "web": "node server.js"
+  }
+}

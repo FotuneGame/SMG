@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Стратегические матричные игры</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-container">
+    <header class="header">
+      <div class="header-content">
+        <h1>Стратегические матричные игры</h1>
+        <p class="subtitle">Пошаговое решение игр с нулевой суммой · ТПР, раздел 4</p>
+      </div>
+      <div class="presets-bar" id="presetsBar">
+        <span class="presets-label">Примеры из методички</span>
+        <select class="form-control" id="exampleSelect" aria-label="Пример из методички"></select>
+        <button type="button" class="btn btn-preset" id="loadExample">Загрузить</button>
+        <button type="button" class="btn btn-preset btn-clear" id="clearForm">Очистить</button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <section class="card editor-card" aria-labelledby="matrixHeading">
+        <form id="gameForm">
+          <div class="section-title-wrap">
+            <h2 class="math-label" id="matrixHeading">Матрица игры</h2>
+            <span class="math-block" id="matrixSize"></span>
+          </div>
+          <p class="small-label matrix-hint">Строки — стратегии стороны А, столбцы — стратегии стороны В. В ячейках укажите выигрыши А. Можно вводить дроби, например 5/6 или −0,5.</p>
+          <div class="table-wrapper" id="matrixEditor"></div>
+          <div class="vars-toolbar">
+            <button type="button" class="btn btn-tool" id="addRow">+ Строка</button>
+            <button type="button" class="btn btn-tool" id="removeRow">− Строка</button>
+            <button type="button" class="btn btn-tool" id="addCol">+ Столбец</button>
+            <button type="button" class="btn btn-tool" id="removeCol">− Столбец</button>
+          </div>
+          <div class="options-row">
+            <label>
+              <span class="small-label">Метод решения</span>
+              <select class="form-control" id="methodSelect">
+                <option value="auto">Выбрать автоматически</option>
+                <option value="linear">Линейное программирование</option>
+                <option value="brown">Брауна–Робинсон</option>
+              </select>
+            </label>
+            <label id="roundsOption" hidden>
+              <span class="small-label">Число партий</span>
+              <input class="form-control" id="roundsInput" type="number" min="1" max="100000" step="1" value="105" disabled required>
+            </label>
+          </div>
+          <p class="error-message" id="errorMessage" role="alert" hidden></p>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary btn-submit" id="solveGameButton">Рассчитать решение</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card solution-card" id="solutionCard" hidden>
+        <div class="solution-header">
+          <h2>Ход решения</h2>
+          <div class="solution-actions">
+            <button type="button" class="btn btn-text" id="expandAll">Развернуть все</button>
+            <button type="button" class="btn btn-text" id="collapseAll">Свернуть все</button>
+          </div>
+        </div>
+        <div class="steps-container" id="stepsContainer"></div>
+        <div class="final-result-box" id="finalResult"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="game-core.js"></script>
+  <script src="graphs.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
