@@ -139,7 +139,6 @@ function mergeMatrixRows(matrix, pairs) {
 function simplifyGame(initial) {
   const steps = [];
   let game = initial;
-  let graphGame = null;
   while (true) {
     const { matrix, rows, cols } = game;
     const rowChange = findDominance(matrix, true);
@@ -166,10 +165,9 @@ function simplifyGame(initial) {
       };
       step = { kind: 'symmetry', pairs };
     }
-    if (!graphGame && isGraphSize(game)) graphGame = game;
     steps.push({ ...step, before: { matrix, rows, cols }, game });
   }
-  return { game, steps, graphGame };
+  return { game, steps };
 }
 
 function isGraphSize({ rows, cols }) {
@@ -220,11 +218,37 @@ function graphicalSolution(game, side) {
 
 function solveTwoByTwo([[a, b], [c, d]]) {
   const denominator = a.add(d).sub(b).sub(c);
+  if (denominator.isZero()) return null;
   const firstP = d.sub(c).div(denominator);
   const firstQ = d.sub(b).div(denominator);
+  if ([firstP, firstQ].some(value => value.compare(ZERO) <= 0 || value.compare(ONE) >= 0)) return null;
   const p = [firstP, ONE.sub(firstP)];
   const q = [firstQ, ONE.sub(firstQ)];
   return { p, q, value: a.mul(p[0]).add(c.mul(p[1])) };
+}
+
+function findTwoByTwo(game) {
+  const { matrix, rows, cols } = game;
+  if (rows.length === 2 && cols.length === 2) {
+    const solution = solveTwoByTwo(matrix);
+    return solution && { game, ...solution };
+  }
+  for (let i = 0; i < rows.length - 1; i++) {
+    for (let k = i + 1; k < rows.length; k++) {
+      for (let j = 0; j < cols.length - 1; j++) {
+        for (let l = j + 1; l < cols.length; l++) {
+          const submatrix = [[matrix[i][j], matrix[i][l]], [matrix[k][j], matrix[k][l]]];
+          const solution = solveTwoByTwo(submatrix);
+          if (!solution) continue;
+          const { p, q, value } = solution;
+          const rowsValid = matrix.every(row => row[j].mul(q[0]).add(row[l].mul(q[1])).compare(value) <= 0);
+          const colsValid = rowsValid && matrix[i].every((a, col) => a.mul(p[0]).add(matrix[k][col].mul(p[1])).compare(value) >= 0);
+          if (colsValid) return { game: { matrix: submatrix, rows: [rows[i], rows[k]], cols: [cols[j], cols[l]] }, ...solution };
+        }
+      }
+    }
+  }
+  return null;
 }
 
 function solveLinear(matrix) {
@@ -341,15 +365,7 @@ function solveGame(source, method = 'auto', rounds = 105) {
   const initial = { matrix, rows: makeStrategies(matrix.length), cols: makeStrategies(matrix[0].length) };
   const bounds = getBounds(matrix);
   const report = { initial, bounds, reductions: [], graphs: [] };
-  const addGraphs = game => {
-    const graphs = [];
-    if (game.rows.length === 2 && game.cols.length > 1) graphs.push(graphicalSolution(game, 'A'));
-    if (game.cols.length === 2 && game.rows.length > 1) graphs.push(graphicalSolution(game, 'B'));
-    if (graphs.length) report.graphs.push({ game, graphs });
-    return graphs[0];
-  };
   if (bounds.alpha.eq(bounds.beta)) {
-    addGraphs(initial);
     const p = basisVector(initial.rows.length, bounds.maximin[0]);
     const q = basisVector(initial.cols.length, bounds.minimax[0]);
     return { ...report, method: 'pure', p, q, value: bounds.alpha, check: guarantee(matrix, p, q) };
@@ -359,42 +375,110 @@ function solveGame(source, method = 'auto', rounds = 105) {
     return { ...report, method: 'brown', p: brown.p, q: brown.q, value: brown.value, brown };
   }
 
-  const { game, steps, graphGame } = simplifyGame(initial);
+  const { game, steps } = simplifyGame(initial);
   report.reductions = steps;
   report.reduced = game;
-  if (initial !== game) addGraphs(initial);
-  if (graphGame && graphGame !== game) addGraphs(graphGame);
-  const graphic = addGraphs(game);
   const reducedBounds = getBounds(game.matrix);
+  let solvedGame = game;
   let solution;
   if (reducedBounds.alpha.eq(reducedBounds.beta)) {
     solution = { p: basisVector(game.rows.length, reducedBounds.maximin[0]),
       q: basisVector(game.cols.length, reducedBounds.minimax[0]), value: reducedBounds.alpha };
     report.reducedSaddle = reducedBounds;
-  } else if (method === 'linear' || !graphic) {
-    solution = solveLinear(game.matrix);
-    report.linear = solution;
   } else {
-    solution = graphic;
-    const rows = game.rows.filter((_, i) => !graphic.p[i].isZero());
-    const cols = game.cols.filter((_, j) => !graphic.q[j].isZero());
-    if (rows.length === 2 && cols.length === 2) {
-      const useful = rows.length === game.rows.length && cols.length === game.cols.length ? game : {
-        rows, cols, matrix: game.matrix.filter((_, i) => !graphic.p[i].isZero())
-          .map(row => row.filter((_, j) => !graphic.q[j].isZero()))
-      };
-      if (useful !== game) addGraphs(useful);
-      report.twoByTwo = { game: useful, ...solveTwoByTwo(useful.matrix) };
+    const twoByTwo = method === 'linear' ? null : findTwoByTwo(game);
+    if (twoByTwo) {
+      solution = twoByTwo;
+      solvedGame = twoByTwo.game;
+      report.twoByTwo = twoByTwo;
+      report.graphs.push({ game: solvedGame, graphs: [graphicalSolution(solvedGame, 'A'), graphicalSolution(solvedGame, 'B')] });
+    } else if (method !== 'linear' && isGraphSize(game)) {
+      solution = graphicalSolution(game, game.rows.length === 2 ? 'A' : 'B');
+      report.graphs.push({ game, graphs: [solution] });
+    } else {
+      solution = solveLinear(game.matrix);
+      report.linear = solution;
     }
   }
-  const p = liftStrategy(solution.p, game.rows);
-  const q = liftStrategy(solution.q, game.cols);
+  const p = liftStrategy(solution.p, solvedGame.rows);
+  const q = liftStrategy(solution.q, solvedGame.cols);
   const check = guarantee(matrix, p, q);
   if (!check.lower.eq(solution.value) || !check.upper.eq(solution.value)) {
     throw new Error('Проверка оптимальности на исходной матрице не пройдена.');
   }
   return { ...report, method: report.linear ? 'linear' : 'graphical', p, q, value: solution.value, check };
 }
+
+function queueNumber(input, label) {
+  try {
+    return Fraction.parse(input);
+  } catch (error) {
+    throw new Error(`${label}. ${error.message}`);
+  }
+}
+
+function channelCount(input, label) {
+  const count = queueNumber(input, label);
+  if (count.n < 0n || count.d !== 1n) {
+    throw new Error(`${label}. Число каналов должно быть целым и неотрицательным.`);
+  }
+  return count.n;
+}
+
+function erlangB(load, channels) {
+  if (channels === 0n) return ONE;
+  if (load.isZero()) return ZERO;
+  let refusal = ONE;
+  for (let count = 1n; count <= channels; count++) {
+    const offered = load.mul(refusal);
+    refusal = offered.div(offered.add(new Fraction(count)));
+  }
+  return refusal;
+}
+
+function buildQueueGame({ serviceRate, totalChannels, arrivals, channels }) {
+  const mu = queueNumber(serviceRate, 'Производительность канала μ');
+  if (mu.n <= 0n) throw new Error('Производительность канала μ должна быть положительной.');
+  const total = channelCount(totalChannels, 'Общее число каналов N');
+  const flows = arrivals?.[0]?.length;
+  if (!Array.isArray(arrivals) || !Array.isArray(channels) || !flows || !channels.length ||
+      [...arrivals, ...channels].some(row => !Array.isArray(row) || row.length !== flows)) {
+    throw new Error('Задайте стратегии обеих сторон с одинаковым числом потоков.');
+  }
+
+  const rates = arrivals.map((row, i) => row.map((input, k) => {
+    const label = `Стратегия А${i + 1}, поток ${k + 1}`;
+    const rate = queueNumber(input, label);
+    if (rate.n < 0n) throw new Error(`${label}. Интенсивность λ должна быть неотрицательной.`);
+    return rate;
+  }));
+  const allocations = channels.map((row, j) => {
+    const split = row.map((input, k) => channelCount(input, `Стратегия В${j + 1}, поток ${k + 1}`));
+    const used = split.reduce((sum, count) => sum + count, 0n);
+    if (used !== total) throw new Error(`Стратегия В${j + 1} распределяет ${used} кан., всего должно быть ${total}.`);
+    return split;
+  });
+
+  const loads = rates.map(row => row.map(rate => rate.div(mu)));
+  const probabilities = new Map();
+  const pairs = loads.map((row, i) => allocations.map(split => {
+    const refusals = row.map((load, k) => {
+      const key = `${load}:${split[k]}`;
+      if (!probabilities.has(key)) probabilities.set(key, erlangB(load, split[k]));
+      return probabilities.get(key);
+    });
+    const payoff = refusals.reduce((sum, refusal, k) => sum.add(rates[i][k].mul(refusal)), ZERO);
+    return { refusals, payoff };
+  }));
+  return { mu, total, rates, allocations, loads, pairs, matrix: pairs.map(row => row.map(pair => pair.payoff)) };
+}
+
+const QUEUE_EXAMPLE = {
+  serviceRate: '0,3',
+  totalChannels: '4',
+  arrivals: [['0,5', '0,5', '0'], ['0,4', '0,3', '0,3'], ['0,5', '0,3', '0,2']],
+  channels: [[2, 1, 1], [3, 1, 0], [1, 2, 1]]
+};
 
 const EXAMPLES = {
   20: [[-1, 1, 0, 3, 5], [3, 2, 4, 3, 4], [4, -1, 1, 0, 1], [1, 0, -2, 4, 2]],
@@ -409,4 +493,4 @@ const EXAMPLES = {
   8: [[0, '5/6', '1/2', '5/6', 1], [1, '1/2', '3/4', '3/4', '3/4']]
 };
 
-if (typeof module !== 'undefined') module.exports = { solveGame, EXAMPLES };
+if (typeof module !== 'undefined') module.exports = { solveGame, buildQueueGame, EXAMPLES, QUEUE_EXAMPLE };

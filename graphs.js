@@ -17,7 +17,11 @@ function drawGraph(canvas, graph, labels) {
   const span = max.sub(min);
   const tick = [ZERO, Fraction.parse('1/4'), HALF, Fraction.parse('3/4'), ONE];
   const axisValues = tick.map(t => span.isZero() ? min : min.add(span.mul(t)));
-  const shorten = value => String(value).length <= 11 ? String(value) : `${String(value).slice(0, 9)}…`;
+  const formatPayoff = labels.formatPayoff || String;
+  const shorten = value => {
+    const label = formatPayoff(value);
+    return label.length <= 11 ? label : `${label.slice(0, 9)}…`;
+  };
   const left = Math.max(38, ...axisValues.map(value => ctx.measureText(shorten(value)).width + 14));
   const right = width - 26;
   const top = 22;

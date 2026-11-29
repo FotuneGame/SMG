@@ -11,36 +11,80 @@
     <header class="header">
       <div class="header-content">
         <h1>Стратегические матричные игры</h1>
-        <p class="subtitle">Пошаговое решение игр с нулевой суммой · ТПР, раздел 4</p>
+        <p class="subtitle">Сведение задач массового обслуживания к матричным играм · ТПР, раздел 4</p>
       </div>
       <div class="presets-bar" id="presetsBar">
-        <span class="presets-label">Примеры из методички</span>
-        <select class="form-control" id="exampleSelect" aria-label="Пример из методички"></select>
+        <span class="presets-label">Примеры</span>
+        <select class="form-control" id="exampleSelect" aria-label="Пример задачи"></select>
         <button type="button" class="btn btn-preset" id="loadExample">Загрузить</button>
         <button type="button" class="btn btn-preset btn-clear" id="clearForm">Очистить</button>
       </div>
     </header>
 
     <main class="main-content">
-      <section class="card editor-card" aria-labelledby="matrixHeading">
+      <section class="card editor-card" aria-labelledby="inputHeading">
         <form id="gameForm">
-          <div class="section-title-wrap">
-            <h2 class="math-label" id="matrixHeading">Матрица игры</h2>
-            <span class="math-block" id="matrixSize"></span>
+          <div class="section-title-wrap input-heading">
+            <h2 class="math-label" id="inputHeading">Исходные данные</h2>
+            <select class="form-control" id="inputMode" aria-label="Тип исходных данных">
+              <option value="queue">СМО с отказами</option>
+              <option value="matrix">Платёжная матрица</option>
+            </select>
           </div>
-          <p class="small-label matrix-hint">Строки — стратегии стороны А, столбцы — стратегии стороны В. В ячейках укажите выигрыши А. Можно вводить дроби, например 5/6 или −0,5.</p>
-          <div class="table-wrapper" id="matrixEditor"></div>
-          <div class="vars-toolbar">
-            <button type="button" class="btn btn-tool" id="addRow">+ Строка</button>
-            <button type="button" class="btn btn-tool" id="removeRow">− Строка</button>
-            <button type="button" class="btn btn-tool" id="addCol">+ Столбец</button>
-            <button type="button" class="btn btn-tool" id="removeCol">− Столбец</button>
+          <div id="queueMode">
+            <div class="queue-settings">
+              <label>
+                <span class="small-label">Производительность канала μ</span>
+                <input class="form-control payoff-input" id="serviceRate" type="text" autocomplete="off" spellcheck="false">
+              </label>
+              <label>
+                <span class="small-label">Общее число каналов N</span>
+                <input class="form-control payoff-input" id="totalChannels" type="text" inputmode="numeric" autocomplete="off" spellcheck="false">
+              </label>
+            </div>
+            <div class="vars-toolbar">
+              <button type="button" class="btn btn-tool" id="addFlow">+ Поток</button>
+              <button type="button" class="btn btn-tool" id="removeFlow">− Поток</button>
+            </div>
+            <div class="queue-grid">
+              <section>
+                <h3 class="math-label">Стратегии А · Интенсивности λ</h3>
+                <div id="arrivalsEditor"></div>
+                <div class="vars-toolbar">
+                  <button type="button" class="btn btn-tool" id="addArrival">+ Стратегия А</button>
+                  <button type="button" class="btn btn-tool" id="removeArrival">− Стратегия А</button>
+                </div>
+              </section>
+              <section>
+                <h3 class="math-label">Стратегии В · Число каналов n</h3>
+                <div id="channelsEditor"></div>
+                <div class="vars-toolbar">
+                  <button type="button" class="btn btn-tool" id="addAllocation">+ Стратегия В</button>
+                  <button type="button" class="btn btn-tool" id="removeAllocation">− Стратегия В</button>
+                </div>
+              </section>
+            </div>
+            <p class="small-label matrix-hint">Каждая строка В распределяет все N каналов. Если потоку выделено 0 каналов, его заявки получают отказ.</p>
+          </div>
+          <div id="matrixMode" hidden>
+            <div class="section-title-wrap">
+              <h3 class="math-label">Матрица игры</h3>
+              <span class="math-block" id="matrixSize"></span>
+            </div>
+            <p class="small-label matrix-hint">Строки — стратегии стороны А, столбцы — стратегии стороны В. В ячейках укажите выигрыши А. Можно вводить дроби, например 5/6 или −0,5.</p>
+            <div id="matrixEditor"></div>
+            <div class="vars-toolbar">
+              <button type="button" class="btn btn-tool" id="addRow">+ Строка</button>
+              <button type="button" class="btn btn-tool" id="removeRow">− Строка</button>
+              <button type="button" class="btn btn-tool" id="addCol">+ Столбец</button>
+              <button type="button" class="btn btn-tool" id="removeCol">− Столбец</button>
+            </div>
           </div>
           <div class="options-row">
             <label>
               <span class="small-label">Метод решения</span>
               <select class="form-control" id="methodSelect">
-                <option value="auto">Выбрать автоматически</option>
+                <option value="auto">Упрощение и графическое решение</option>
                 <option value="linear">Линейное программирование</option>
                 <option value="brown">Брауна–Робинсон</option>
               </select>

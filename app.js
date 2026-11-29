@@ -1,6 +1,9 @@
 (function () {
   const $ = id => document.getElementById(id);
   const matrixEditor = $('matrixEditor');
+  const arrivalsEditor = $('arrivalsEditor');
+  const channelsEditor = $('channelsEditor');
+  const inputMode = $('inputMode');
   const solutionCard = $('solutionCard');
   const stepsContainer = $('stepsContainer');
   const errorMessage = $('errorMessage');
@@ -23,19 +26,31 @@
   const sub = (name, index) => `${name}<sub>${index}</sub>`;
   const star = label => `${label}<sup>*</sup>`;
   const format = value => String(value).replace(/^-/, '−');
-  const vector = values => `(${values.map(format).join('; ')})`;
+  const vector = (values, formatValue = format) => `(${values.map(formatValue).join('; ')})`;
   const sizeOf = game => `${game.rows.length}×${game.cols.length}`;
   const letters = { A: 'А', B: 'В' };
   const strategy = (side, item) => sub(letters[side], item.indices.map(i => i + 1).join(','));
   const frequency = (side, item) => sub(side === 'A' ? 'p' : 'q', item.indices.map(i => i + 1).join(','));
 
+  function decimal(value, digits = 3) {
+    const scale = 10n ** BigInt(digits);
+    const magnitude = value.n < 0n ? -value.n : value.n;
+    const rounded = (2n * magnitude * scale + value.d) / (2n * value.d);
+    const sign = value.n < 0n && rounded > 0n ? '−' : '';
+    return `${sign}${rounded / scale},${String(rounded % scale).padStart(digits, '0')}`;
+  }
+
+  const shortDecimal = value => decimal(value).replace(/0+$/, '').replace(/,$/, '');
+  const tableNumber = value => `${format(value)} (${decimal(value).replace(',', '.')})`;
+
   function table(headers, rows, className = '') {
     return `<div class="table-wrapper"><table class="matrix-table ${className}"><thead><tr>${headers.map(cell =>
       `<th scope="col">${cell}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${row.map((cell, i) => {
-      const data = typeof cell === 'object' ? cell : { content: cell };
+      const data = typeof cell === 'object' && !(cell instanceof Fraction) ? cell : { content: cell };
       const attributes = data.className ? ` class="${data.className}"` : '';
-      if (i === 0) return `<th scope="row"${attributes}>${data.content}</th>`;
-      return `<td${attributes}>${data.content}</td>`;
+      const content = data.content instanceof Fraction ? tableNumber(data.content) : data.content;
+      if (i === 0) return `<th scope="row"${attributes}>${content}</th>`;
+      return `<td${attributes}>${content}</td>`;
     }).join('')}</tr>`).join('')}</tbody></table></div>`;
   }
 
@@ -43,19 +58,23 @@
     return `<div class="equations-block math-block">${lines.map(line => `<div>${line}</div>`).join('')}</div>`;
   }
 
+  function equationSystem(...lines) {
+    return `<div class="equations-block math-block equation-system"><div>${lines.join('</div><div>')}</div></div>`;
+  }
+
   function payoffTable(game, bounds) {
     const headers = ['А / В', ...game.cols.map(col => strategy('B', col))];
     const rows = game.matrix.map((values, i) => [strategy('A', game.rows[i]), ...values.map((value, j) => ({
-      content: format(value),
+      content: value,
       className: bounds && bounds.alpha.eq(bounds.beta) && bounds.maximin.includes(i) && bounds.minimax.includes(j) ? 'cell-saddle' : ''
     }))]);
     if (bounds) {
       headers.push(sub('α', 'i'));
       for (const [i, value] of bounds.rowMinima.entries()) {
-        rows[i].push({ content: format(value), className: value.eq(bounds.alpha) ? 'cell-key' : '' });
+        rows[i].push({ content: value, className: value.eq(bounds.alpha) ? 'cell-key' : '' });
       }
       rows.push([sub('β', 'j'), ...bounds.colMaxima.map(value => ({
-        content: format(value), className: value.eq(bounds.beta) ? 'cell-key' : ''
+        content: value, className: value.eq(bounds.beta) ? 'cell-key' : ''
       })), '']);
     }
     return table(headers, rows);
@@ -69,20 +88,31 @@
       <div class="step-body">${content}</div></details>`;
   }
 
-  function renderEditor(values) {
+  function renderInputTable(editor, values, { corner, side, column, inputLabel }) {
     const cells = values.flat();
-    matrixEditor.replaceChildren();
-    matrixEditor.insertAdjacentHTML('beforeend', table(['А / В', ...values[0].map((_, j) => sub('В', j + 1))],
-      values.map((row, i) => [sub('А', i + 1), ...row.map((_, j) =>
-        `<input type="text" class="form-control payoff-input" aria-label="Стратегии А${i + 1} и В${j + 1}" autocomplete="off" spellcheck="false">`)]), 'editor-table'));
-    matrixEditor.querySelectorAll('input').forEach((input, index) => { input.value = cells[index]; });
+    editor.innerHTML = table([corner, ...values[0].map((_, j) => sub(column, j + 1))],
+      values.map((row, i) => [sub(side, i + 1), ...row.map((_, j) =>
+        `<input type="text" class="form-control payoff-input" aria-label="${inputLabel(i + 1, j + 1)}" autocomplete="off" spellcheck="false">`)]), 'editor-table');
+    editor.querySelectorAll('input').forEach((input, index) => { input.value = cells[index]; });
+  }
+
+  function renderEditor(values) {
+    renderInputTable(matrixEditor, values, { corner: 'А / В', side: 'А', column: 'В', inputLabel: (i, j) => `Стратегии А${i} и В${j}` });
     $('matrixSize').textContent = `${values.length}×${values[0].length}`;
     $('removeRow').disabled = values.length === 1;
     $('removeCol').disabled = values[0].length === 1;
   }
 
-  function readEditor() {
-    return Array.from(matrixEditor.querySelectorAll('tbody tr'), row => Array.from(row.querySelectorAll('input'), input => input.value));
+  function renderQueueEditors(arrivals, channels) {
+    renderInputTable(arrivalsEditor, arrivals, { corner: 'А', side: 'А', column: 'λ', inputLabel: (i, k) => `Стратегия А${i}, интенсивность потока ${k}` });
+    renderInputTable(channelsEditor, channels, { corner: 'В', side: 'В', column: 'n', inputLabel: (j, k) => `Стратегия В${j}, каналы для потока ${k}` });
+    $('removeFlow').disabled = arrivals[0].length === 1;
+    $('removeArrival').disabled = arrivals.length === 1;
+    $('removeAllocation').disabled = channels.length === 1;
+  }
+
+  function readEditor(editor) {
+    return Array.from(editor.querySelectorAll('tbody tr'), row => Array.from(row.querySelectorAll('input'), input => input.value));
   }
 
   function resetSolution() {
@@ -91,9 +121,50 @@
     graphObserver?.disconnect();
   }
 
-  function loadExample() {
-    renderEditor(EXAMPLES[$('exampleSelect').value]);
+  function showInputMode() {
+    $('queueMode').hidden = inputMode.value !== 'queue';
+    $('matrixMode').hidden = inputMode.value !== 'matrix';
     resetSolution();
+  }
+
+  function loadExample() {
+    const example = $('exampleSelect').value;
+    if (example === 'queue28') {
+      $('serviceRate').value = QUEUE_EXAMPLE.serviceRate;
+      $('totalChannels').value = QUEUE_EXAMPLE.totalChannels;
+      renderQueueEditors(QUEUE_EXAMPLE.arrivals, QUEUE_EXAMPLE.channels);
+      inputMode.value = 'queue';
+    } else {
+      renderEditor(EXAMPLES[example]);
+      inputMode.value = 'matrix';
+    }
+    showInputMode();
+  }
+
+  function renderQueueSteps(queue, game) {
+    const flowIndices = queue.loads[0].map((_, k) => k + 1);
+    const pairLabel = (i, j) => `${strategy('A', game.rows[i])} / ${strategy('B', game.cols[j])}`;
+    const loadTable = table(['А / Поток', ...flowIndices.map(k => sub('α', k))],
+      queue.loads.map((row, i) => [strategy('A', game.rows[i]), ...row]));
+    const refusalTable = table(['А / В', ...flowIndices.map(k => sub('P', `отк,${k}`))], queue.pairs.flatMap((row, i) =>
+      row.map((pair, j) => [pairLabel(i, j), ...pair.refusals])));
+    const first = step('Приведённая интенсивность и вероятность отказа', `
+      <p>Производительность канала μ = ${format(queue.mu)}. Сторона В распределяет N = ${queue.total} каналов. Каждый поток обслуживается отдельной СМО с отказами.</p>
+      ${math(`${sub('α', 'ik')} = ${sub('λ', 'ik')} / μ`,
+        `${sub('P', 'отк')}(α, n) = (α<sup>n</sup> / n!) / (∑<sub>r=0</sub><sup>n</sup> α<sup>r</sup> / r!)`)}
+      ${loadTable}
+      <p>Вероятности отказа для всех сочетаний стратегий</p>
+      ${refusalTable}`, 'СМО', true);
+    const calculations = queue.pairs.flatMap((row, i) => row.map((pair, j) => {
+      const terms = pair.refusals.map((value, k) => `(${format(queue.rates[i][k])}) · (${format(value)})`);
+      return `${sub('a', `${i + 1},${j + 1}`)} = ${terms.join(' + ')} = ${format(pair.payoff)} ≈ ${decimal(pair.payoff)}`;
+    }));
+    const second = step('Построение платёжной матрицы', `
+      <p>Выигрыш А равен суммарной интенсивности необслуженных заявок. Для каждого потока умножаем его интенсивность на вероятность отказа и суммируем вклады.</p>
+      ${math(`${sub('a', 'ij')} = ∑<sub>k=1</sub><sup>${flowIndices.length}</sup> ${sub('λ', 'ik')} · ${sub('P', 'отк')}(${sub('α', 'ik')}, ${sub('n', 'jk')})`, ...calculations)}
+      <p>После точного значения в скобках указано округление до трёх знаков.</p>
+      ${payoffTable(game)}`, sizeOf(game), true);
+    return first + second;
   }
 
   function renderBounds({ initial, bounds }) {
@@ -171,12 +242,11 @@
     const condition = `${first} + ${second} = 1`;
     const equations = graph.lines.map((_, i) => `${lineName(i)} = ${payoff(i)} &nbsp;<span class="small-label">при ${strategy(rival, other[i])}</span>`);
     const fixedPoint = graph.from.eq(graph.to);
-    const system = lines => `<div class="equations-block math-block equation-system"><div>${lines.join('</div><div>')}</div></div>`;
 
     if (!fixedPoint) {
       const comparison = isA ? '≥' : '≤';
       return `<p>На оптимальном отрезке V = ${format(graph.value)}. Частоты должны удовлетворять всем условиям.</p>
-        ${system([...equations, condition, graph.lines.map((_, i) => `${lineName(i)} ${comparison} ${format(graph.value)}`).join('; &nbsp; ')])}
+        ${equationSystem(...equations, condition, graph.lines.map((_, i) => `${lineName(i)} ${comparison} ${format(graph.value)}`).join('; &nbsp; '))}
         ${math(`${format(graph.from)} ≤ ${secondStar} ≤ ${format(graph.to)}`,
           `${firstStar} = 1 − ${secondStar}; &nbsp; ${format(ONE.sub(graph.to))} ≤ ${firstStar} ≤ ${format(ONE.sub(graph.from))}`)}`;
     }
@@ -188,7 +258,7 @@
     const firstCalculation = `${firstStar} = 1 − ${secondStar} = 1 − ${format(graph.from)} = ${format(leftWeight)}`;
     if (atBoundary) {
       return `<p>Оптимум огибающей находится на границе отрезка [0; 1].</p>
-        ${system([...equations, condition, `${second} = ${format(graph.from)}`])}
+        ${equationSystem(...equations, condition, `${second} = ${format(graph.from)}`)}
         ${math(`${secondStar} = ${format(graph.from)}`, firstCalculation, price)}`;
     }
 
@@ -199,13 +269,13 @@
     const formula = `(${coefficient(j, 0)} − ${coefficient(i, 0)}) / ((${coefficient(i, 1)} − ${coefficient(i, 0)}) − (${coefficient(j, 1)} − ${coefficient(j, 0)}))`;
     const substitution = `(${operand(two.left)} − ${operand(one.left)}) / (${operand(one.slope)} − ${operand(two.slope)})`;
     return `<p>В оптимальной точке пересекаются отрезки ${lineName(i)} и ${lineName(j)}.</p>
-      ${system([...equations, condition, `${lineName(i)} = ${lineName(j)} = V`])}
+      ${equationSystem(...equations, condition, `${lineName(i)} = ${lineName(j)} = V`)}
       <p>Подставляем ${first} = 1 − ${second} в равенство ${lineName(i)} = ${lineName(j)}.</p>
       ${math(`${payoffExpression(one.left, one.slope, '', second)} = ${payoffExpression(two.left, two.slope, '', second)}`,
         `${secondStar} = ${formula} = ${substitution} = ${format(graph.from)}`, firstCalculation, price)}`;
   }
 
-  function renderGraph(graph, game) {
+  function renderGraph(graph, game, formatPayoff, calculation) {
     const isA = graph.side === 'A';
     const own = isA ? game.rows : game.cols;
     const other = isA ? game.cols : game.rows;
@@ -220,37 +290,49 @@
     drawings.push({ id: canvasId, graph, labels: {
       left: `${letters[graph.side]}${own[0].indices.map(i => i + 1).join(',')}`,
       right: `${letters[graph.side]}${own[1].indices.map(i => i + 1).join(',')}`,
-      axis: `${varName}${own[1].indices.map(i => i + 1).join(',')}`, optimum: `${vectorName}*`
+      axis: `${varName}${own[1].indices.map(i => i + 1).join(',')}`, optimum: `${vectorName}*`, formatPayoff
     } });
     const legend = graph.lines.map((_, i) => `<span><i style="background:${lineColors[i % lineColors.length]}"></i>${strategy(rival, other[i])}</span>`).join('');
-    const summary = graph.from.eq(graph.to) ? 'В оптимальной точке' : `На левом конце отрезка ${star(vectorName)}`;
+    const fixedPoint = graph.from.eq(graph.to);
+    const summary = fixedPoint ? 'В оптимальной точке' : `На левом конце отрезка ${star(vectorName)}`;
+    const range = fixedPoint ? formatPayoff(graph.from) : `от ${formatPayoff(graph.from)} до ${formatPayoff(graph.to)}`;
     return `<section class="graph-panel">
       <h3>${isA ? 'Гарантированный выигрыш А' : 'Гарантированный проигрыш В'}</h3>
       <p>${isA ? 'Берём максимум нижней огибающей' : 'Берём минимум верхней огибающей'}. По горизонтали отложена частота ${second} от 0 до 1, а ${first} = 1 − ${second}.</p>
-      <canvas id="${canvasId}" class="graph-canvas" role="img" aria-label="${isA ? 'Нижняя' : 'Верхняя'} огибающая. Цена игры ${format(graph.value)}. Оптимальная частота от ${format(graph.from)} до ${format(graph.to)}."></canvas>
+      <canvas id="${canvasId}" class="graph-canvas" role="img" aria-label="${isA ? 'Нижняя' : 'Верхняя'} огибающая. Цена игры ${formatPayoff(graph.value)}. Оптимальная частота ${range}."></canvas>
       <div class="graph-legend">${legend}<span><i class="envelope-key"></i>огибающая</span><span><i class="optimum-key"></i>оптимум</span></div>
-      ${renderGraphSystem(graph, own, other)}
-      <p>${summary} цену V дают отрезки ${active}. Один оптимальный выбор другой стороны — ${shown.join('; ')}.</p>
+      ${calculation || `${renderGraphSystem(graph, own, other)}
+        <p>${summary} цену V дают отрезки ${active}. Один оптимальный выбор другой стороны — ${shown.join('; ')}.</p>`}
       </section>`;
   }
 
-  function renderTwoByTwo({ game, p, q, value }) {
+  function renderTwoByTwo({ game, p, q, value }, graphs, reduced, isQueue) {
     const [[a, b], [c, d]] = game.matrix.map(row => row.map(coefficient =>
       coefficient.compare(ZERO) < 0 ? `(${format(coefficient)})` : format(coefficient)));
     const denominator = `(${sub('a', '11')} + ${sub('a', '22')} − ${sub('a', '12')} − ${sub('a', '21')})`;
     const substitutedDenominator = `(${a} + ${d} − ${b} − ${c})`;
-    const p1 = star(frequency('A', game.rows[0]));
-    const p2 = star(frequency('A', game.rows[1]));
-    const q1 = star(frequency('B', game.cols[0]));
-    const q2 = star(frequency('B', game.cols[1]));
-    return step('Расчёт частот для игры 2×2', `
-      <p>Приравниваем выигрыши на полезных стратегиях по формулам (23)–(26). В формулах ниже индексы элементов относятся к этой таблице.</p>
-      ${payoffTable(game)}
-      ${math(`${p1} = (${sub('a', '22')} − ${sub('a', '21')}) / ${denominator} = (${d} − ${c}) / ${substitutedDenominator} = ${format(p[0])}`,
-        `${p2} = 1 − ${p1} = 1 − ${format(p[0])} = ${format(p[1])}`,
-        `${q1} = (${sub('a', '22')} − ${sub('a', '12')}) / ${denominator} = (${d} − ${b}) / ${substitutedDenominator} = ${format(q[0])}`,
-        `${q2} = 1 − ${q1} = 1 − ${format(q[0])} = ${format(q[1])}`,
-        `V = ${sub('a', '11')}${p1} + ${sub('a', '21')}${p2} = ${a} · ${format(p[0])} + ${c} · ${format(p[1])} = ${format(value)}`)}`, '§ 4.2.1', true);
+    const formatValue = isQueue ? shortDecimal : format;
+    const relation = isQueue ? '≈' : '=';
+    const panels = graphs.map(graph => {
+      const isA = graph.side === 'A';
+      const own = isA ? game.rows : game.cols;
+      const [first, second] = own.map(item => frequency(graph.side, item));
+      const [firstStar, secondStar] = [star(first), star(second)];
+      const [left, right] = isA ? p : q;
+      const equations = graph.lines.map((line, i) => `${sub('V', i + 1)} = ${payoffExpression(line.left, line.right, first, second)}`);
+      const calculation = equationSystem(...equations, `${first} + ${second} = 1`, `${sub('V', 1)} = ${sub('V', 2)} = V`) +
+        math(`${firstStar} = (${sub('a', '22')} − ${sub('a', isA ? '21' : '12')}) / ${denominator} = (${d} − ${isA ? c : b}) / ${substitutedDenominator} ${relation} ${formatValue(left)}`,
+          `${secondStar} = 1 − ${firstStar} ${relation} 1 − ${formatValue(left)} ${relation} ${formatValue(right)}`);
+      return renderGraph(graph, game, isQueue ? decimal : format, calculation);
+    });
+    const selected = game === reduced ? '' : `<p>Для решения достаточно стратегий ${game.rows.map(row => strategy('A', row)).join(', ')} и ${game.cols.map(col => strategy('B', col)).join(', ')}. Условия оптимальности проверяются по исходной матрице.</p>${payoffTable(game)}`;
+    const [p1, p2] = game.rows.map(row => star(frequency('A', row)));
+    const weight = isQueue ? probability => decimal(probability, 6) : format;
+    return step('Решение игры 2×2', `
+      ${selected}
+      <p>Приравниваем выигрыши на полезных стратегиях по формулам (23)–(26). Индексы элементов соответствуют порядку строк и столбцов в матрице 2×2.</p>
+      <div class="graph-grid">${panels.join('')}</div>
+      ${math(`V = ${sub('a', '11')}${p1} + ${sub('a', '21')}${p2} ${relation} ${a} · ${weight(p[0])} + ${c} · ${weight(p[1])} ${relation} ${formatValue(value)}`)}`, '§ 4.2.1', true);
   }
 
   function renderLinear(linear, game) {
@@ -272,7 +354,7 @@
       const { table: grid, free, basic, pivot } = record;
       const headers = ['Базис', '1', ...free.map(j => `−${u(j)}`)];
       const rows = grid.map((values, r) => [r === 0 ? 'q' : u(basic[r - 1]), ...values.map((value, c) => ({
-        content: format(value), className: pivot?.row === r && pivot.col === c ? 'pivot-cell' :
+        content: value, className: pivot?.row === r && pivot.col === c ? 'pivot-cell' :
           pivot && (pivot.row === r || pivot.col === c) ? 'pivot-line' : ''
       }))]);
       const ratios = pivot ? pivot.ratios.flatMap((value, r) => value === null ? [] : [`${u(basic[r])} ${format(value)}`]) : [];
@@ -296,8 +378,8 @@
     const headers = ['Партия', 'А', 'P', 'Прогноз для В', 'В', 'Q', 'Прогноз для А', 'Выигрыш', 'Сумма', 'Средний'];
     const rows = [];
     for (const row of brown.steps) {
-      rows.push([row.round, strategy('A', initial.rows[row.i]), vector(row.p), vector(row.byCol),
-        strategy('B', initial.cols[row.j]), vector(row.q), vector(row.byRow), format(row.payoff), format(row.total), format(row.mean)]);
+      rows.push([row.round, strategy('A', initial.rows[row.i]), vector(row.p, tableNumber), vector(row.byCol, tableNumber),
+        strategy('B', initial.cols[row.j]), vector(row.q, tableNumber), vector(row.byRow, tableNumber), row.payoff, row.total, row.mean]);
     }
     if (brown.steps.length < brown.rounds) rows.splice(6, 0, ['⋯', ...Array(headers.length - 1).fill('')]);
     const first = brown.steps[0];
@@ -309,20 +391,21 @@
       ${math(`min<sub>j</sub> ∑<sub>i</sub> ${sub('a', 'ij')}${sub('p', 'i')} = ${format(brown.lower)} ≤ V ≤ ${format(brown.upper)} = max<sub>i</sub> ∑<sub>j</sub> ${sub('a', 'ij')}${sub('q', 'j')}`)}`, '§ 4.2.4', true);
   }
 
-  function duplicateFamilies(payoffs, weights, strategies, side) {
+  function duplicateFamilies(payoffs, weights, strategies, side, formatValue, relation) {
     return payoffs.flatMap((row, i) => {
       const same = payoffs.flatMap((other, j) => row.every((value, k) => value.eq(other[k])) ? [j] : []);
       const total = same.reduce((sum, j) => sum.add(weights[j]), ZERO);
       if (same.length < 2 || same[0] !== i || total.isZero()) return [];
       const terms = same.map(j => star(frequency(side, strategies[j]))).join(' + ');
-      return [`${terms} = ${format(total)}`];
+      return [`${terms} ${relation} ${formatValue(total)}`];
     });
   }
 
   function renderOriginalFrequencies(report) {
     const lines = [];
+    const game = report.twoByTwo?.game || report.reduced;
     for (const [side, items, weights, originals] of [
-      ['A', report.reduced.rows, report.p, report.initial.rows], ['B', report.reduced.cols, report.q, report.initial.cols]
+      ['A', game.rows, report.p, report.initial.rows], ['B', game.cols, report.q, report.initial.cols]
     ]) {
       for (const item of items) {
         if (item.indices.length === 1) continue;
@@ -342,37 +425,48 @@
   function renderResult(report) {
     const { p, q, value, initial } = report;
     const approx = report.method === 'brown';
+    const pName = approx ? 'P' : star('P');
+    const qName = approx ? 'Q' : star('Q');
+    const formatValue = report.queue ? shortDecimal : format;
+    const relation = report.queue ? '≈' : '=';
+    const unit = report.queue ? '<span class="item-label">заявки за ед. времени</span>' : '';
     const useful = (probabilities, strategies, side) => strategies.flatMap((item, i) =>
       probabilities[i].isZero() ? [] : [strategy(side, item)]).join(', ');
     let proof;
     if (approx) {
-      proof = `<div class="result-check">Границы цены игры по опытным стратегиям — ${format(report.brown.lower)} ≤ V ≤ ${format(report.brown.upper)}.</div>`;
+      const { lower, upper } = report.brown;
+      const limits = report.queue ? `≈ [${formatValue(lower)}; ${formatValue(upper)}]` : `${formatValue(lower)} ≤ V ≤ ${formatValue(upper)}`;
+      proof = `<div class="result-check">Границы цены игры по опытным стратегиям ${limits}.</div>`;
     } else {
-      const families = [...duplicateFamilies(initial.matrix, p, initial.rows, 'A'),
-        ...duplicateFamilies(transpose(initial.matrix), q, initial.cols, 'B')];
+      const families = [...duplicateFamilies(initial.matrix, p, initial.rows, 'A', formatValue, relation),
+        ...duplicateFamilies(transpose(initial.matrix), q, initial.cols, 'B', formatValue, relation)];
       proof = `<div class="result-check"><p>Полезные стратегии в указанном решении — ${useful(p, initial.rows, 'A')} для А и ${useful(q, initial.cols, 'B')} для В.</p>
         ${families.length ? `<p>Для дублирующих стратегий исходной матрицы частоты можно распределить произвольно при сохранении суммы ${families.join('; ')}.</p>` : ''}
-        <p>Проверка по исходной матрице, формулы (28) и (29)</p>
-        <div class="math-block">∑<sub>i</sub> ${sub('a', 'ij')}${star(sub('p', 'i'))} ≥ V для каждого j &nbsp; ${vector(report.check.byCol)}<br>
-        ∑<sub>j</sub> ${sub('a', 'ij')}${star(sub('q', 'j'))} ≤ V для каждого i &nbsp; ${vector(report.check.byRow)}</div></div>`;
+        <p>Проверка по исходной матрице, формулы (28) и (29)${report.queue ? '. Значения округлены при выводе.' : ''}</p>
+        <div class="math-block">∑<sub>i</sub> ${sub('a', 'ij')}${star(sub('p', 'i'))} ≥ V для каждого j &nbsp; ${vector(report.check.byCol, formatValue)}<br>
+        ∑<sub>j</sub> ${sub('a', 'ij')}${star(sub('q', 'j'))} ≤ V для каждого i &nbsp; ${vector(report.check.byRow, formatValue)}</div></div>`;
     }
     $('finalResult').innerHTML = `<h3 class="result-title">${approx ? 'Приближённое решение' : 'Итоговое решение'}</h3>
-      <div class="result-vectors"><div class="result-vector">${approx ? 'P' : star('P')} = ${vector(p)}</div>
-      <div class="result-vector">${approx ? 'Q' : star('Q')} = ${vector(q)}</div></div>
+      <div class="result-vectors"><div class="result-vector">${pName} ${relation} ${vector(p, formatValue)}</div>
+      <div class="result-vector">${qName} ${relation} ${vector(q, formatValue)}</div></div>
       <div class="result-item result-q"><span class="item-label">${approx ? 'Средний выигрыш' : 'Цена игры'}</span>
-      <span class="item-value">V ${approx ? '≈' : '='} ${format(value)}</span></div>${proof}`;
+      <span class="item-value">V ${approx ? '≈' : relation} ${formatValue(value)}</span>${unit}</div>${proof}`;
   }
 
   function displaySolution(report) {
     stepNumber = 0;
     drawings = [];
-    let content = renderBounds(report);
+    let content = report.queue ? renderQueueSteps(report.queue, report.initial) : '';
+    content += renderBounds(report);
     if (report.reduced) content += renderReduction(report);
-    for (const { game, graphs } of report.graphs) {
+    const plot = report.graphs[0];
+    if (report.twoByTwo) {
+      content += renderTwoByTwo(report.twoByTwo, plot.graphs, report.reduced, Boolean(report.queue));
+    } else if (plot) {
+      const { game, graphs } = plot;
       content += step(`Графическое решение игры ${sizeOf(game)}`,
-        `<div class="graph-grid">${graphs.map(graph => renderGraph(graph, game)).join('')}</div>`, '§ 4.2.1–4.2.2', true);
+        `<div class="graph-grid">${renderGraph(graphs[0], game, report.queue ? decimal : format)}</div>`, '§ 4.2.1–4.2.2', true);
     }
-    if (report.twoByTwo) content += renderTwoByTwo(report.twoByTwo);
     if (report.linear) content += renderLinear(report.linear, report.reduced);
     if (report.brown) content += renderBrown(report);
     if (report.reduced) content += renderOriginalFrequencies(report);
@@ -389,31 +483,60 @@
     for (const canvas of byCanvas.keys()) graphObserver.observe(canvas);
   }
 
-  $('exampleSelect').innerHTML = [...Array.from({ length: 9 }, (_, i) => i + 20), 8]
+  $('exampleSelect').innerHTML = '<option value="queue28">Вариант 28 · СМО с отказами</option>' + [...Array.from({ length: 9 }, (_, i) => i + 20), 8]
     .map(i => `<option value="${i}">${exampleTitles[i]}</option>`).join('');
-  $('exampleSelect').value = '25';
+  $('exampleSelect').value = 'queue28';
+  renderEditor(EXAMPLES[25]);
   loadExample();
 
   $('loadExample').addEventListener('click', loadExample);
+  inputMode.addEventListener('change', showInputMode);
+  const clearCells = editor => readEditor(editor).map(row => row.map(() => ''));
   $('clearForm').addEventListener('click', () => {
-    renderEditor(readEditor().map(row => row.map(() => '')));
     resetSolution();
-    matrixEditor.querySelector('input').focus();
+    if (inputMode.value === 'queue') {
+      $('serviceRate').value = '';
+      $('totalChannels').value = '';
+      renderQueueEditors(clearCells(arrivalsEditor), clearCells(channelsEditor));
+      $('serviceRate').focus();
+    } else {
+      renderEditor(clearCells(matrixEditor));
+      matrixEditor.querySelector('input').focus();
+    }
   });
-  for (const [id, change] of Object.entries({
+  const changes = {
     addRow: values => values.push(values[0].map(() => '')),
     removeRow: values => values.pop(),
     addCol: values => values.forEach(row => row.push('')),
     removeCol: values => values.forEach(row => row.pop())
-  })) {
+  };
+  for (const [id, change] of Object.entries(changes)) {
     $(id).addEventListener('click', () => {
-      const values = readEditor();
+      const values = readEditor(matrixEditor);
       change(values);
       renderEditor(values);
       resetSolution();
     });
   }
-  matrixEditor.addEventListener('input', resetSolution);
+  for (const [id, action, editors] of [
+    ['addFlow', changes.addCol, [arrivalsEditor, channelsEditor]],
+    ['removeFlow', changes.removeCol, [arrivalsEditor, channelsEditor]],
+    ['addArrival', changes.addRow, [arrivalsEditor]],
+    ['removeArrival', changes.removeRow, [arrivalsEditor]],
+    ['addAllocation', changes.addRow, [channelsEditor]],
+    ['removeAllocation', changes.removeRow, [channelsEditor]]
+  ]) {
+    $(id).addEventListener('click', () => {
+      const arrivals = readEditor(arrivalsEditor);
+      const channels = readEditor(channelsEditor);
+      if (editors.includes(arrivalsEditor)) action(arrivals);
+      if (editors.includes(channelsEditor)) action(channels);
+      renderQueueEditors(arrivals, channels);
+      resetSolution();
+    });
+  }
+  $('matrixMode').addEventListener('input', resetSolution);
+  $('queueMode').addEventListener('input', resetSolution);
   $('roundsInput').addEventListener('input', resetSolution);
   $('methodSelect').addEventListener('change', () => {
     const brown = $('methodSelect').value === 'brown';
@@ -427,7 +550,13 @@
     try {
       const method = $('methodSelect').value;
       const rounds = $('roundsInput').valueAsNumber;
-      displaySolution(solveGame(readEditor(), method, rounds));
+      if (inputMode.value === 'queue') {
+        const queue = buildQueueGame({ serviceRate: $('serviceRate').value, totalChannels: $('totalChannels').value,
+          arrivals: readEditor(arrivalsEditor), channels: readEditor(channelsEditor) });
+        displaySolution({ ...solveGame(queue.matrix, method, rounds), queue });
+      } else {
+        displaySolution(solveGame(readEditor(matrixEditor), method, rounds));
+      }
     } catch (error) {
       errorMessage.textContent = error.message;
       errorMessage.hidden = false;
